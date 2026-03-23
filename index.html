@@ -1,0 +1,531 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Preview</title><script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script><script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script><script src="https://unpkg.com/@babel/standalone/babel.min.js"></script><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" /><style>* { margin: 0; padding: 0; box-sizing: border-box; }html, body, #root { height: 100%; width: 100%; }body { font-family: Inter, Segoe UI, sans-serif; background: #0f172a; color: #e2e8f0; }</style></head><body><div id="root"></div><script type="text/babel">function App() {
+  const [prompt, setPrompt] = React.useState('');
+  const [images, setImages] = React.useState([]);
+  const [loading, setLoading] = React.useState(false);
+  const [promptHistory, setPromptHistory] = React.useState(() => {
+    try {
+      const savedHistory = localStorage.getItem('imaginexPromptHistory');
+      return savedHistory ? JSON.parse(savedHistory) : [];
+    } catch (e) {
+      console.error("Failed to load prompt history from localStorage", e);
+      return [];
+    }
+  });
+  const [selectedStyle, setSelectedStyle] = React.useState('Realistic'); // Default style
+  const [selectedRatio, setSelectedRatio] = React.useState('1:1'); // Default aspect ratio
+
+  const historyRef = React.useRef(null); // Ref for history sidebar scroll
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('imaginexPromptHistory', JSON.stringify(promptHistory));
+    } catch (e) {
+      console.error("Failed to save prompt history to localStorage", e);
+    }
+  }, [promptHistory]);
+
+  const callAI = async (userPrompt, systemContext) => {
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:3001/api/ai-proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: userPrompt, context: systemContext })
+      });
+      const data = await res.json();
+      if (data.success) {
+        return data.result;
+      } else {
+        return 'Error: ' + (data.error || 'Something went wrong');
+      }
+    } catch (err) {
+      return 'Error: Could not connect to AI service';
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateImage = async (imagePrompt) => {
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:3001/api/image-generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: imagePrompt + ', high quality, detailed, 4k' })
+      });
+      const data = await res.json();
+      if (data.success && data.images) {
+        const imageUrls = data.images.map(img => 'data:' + img.mimeType + ';base64,' + img.data);
+        setImages(prevImages => [...imageUrls, ...prevImages]); // Add new images to the top
+        return true;
+      } else {
+        alert(data.error || 'Failed to generate image');
+        return false;
+      }
+    } catch (err) {
+      alert('Error connecting to image generation service');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEnhancePrompt = async () => {
+    if (!prompt.trim()) {
+      alert('Please enter a prompt to enhance.');
+      return;
+    }
+    const systemContext = 'You are an AI prompt engineer for image generation. Enhance the given user prompt to be more descriptive, creative, and visually rich, adding details about lighting, mood, composition, camera angles, and artistic styles relevant to the selected style (e.g., cinematic for realistic, vibrant colors for anime). Do not add any conversational text or explanation, only the enhanced prompt.';
+    const enhancedPromptText = await callAI(`Original prompt: "${prompt}". Selected Style: ${selectedStyle}. Selected Aspect Ratio: ${selectedRatio}. Incorporate these implicitly.`, systemContext);
+    if (enhancedPromptText && !enhancedPromptText.startsWith('Error:')) {
+      setPrompt(enhancedPromptText);
+    } else {
+      alert(enhancedPromptText);
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!prompt.trim()) {
+      alert('Please enter a prompt to generate an image.');
+      return;
+    }
+
+    const fullPrompt = `${prompt}, style: ${selectedStyle}, aspect ratio: ${selectedRatio}`;
+
+    const success = await generateImage(fullPrompt);
+    if (success) {
+      setPromptHistory(prevHistory => {
+        const newHistory = [{ id: Date.now(), text: prompt, style: selectedStyle, ratio: selectedRatio }, ...prevHistory];
+        // Keep history to a reasonable limit, e.g., 20 items
+        return newHistory.slice(0, 20);
+      });
+      setPrompt(''); // Clear prompt after generation
+    }
+  };
+
+  const handleDownloadImage = (imageUrl, index) => {
+    const link = document.createElement('a');
+    link.href = imageUrl;
+    link.download = `imaginex_image_${Date.now()}_${index}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleCopyPrompt = (text) => {
+    navigator.clipboard.writeText(text).then(() => {
+      alert('Prompt copied to clipboard!');
+    }).catch(err => {
+      console.error('Failed to copy prompt:', err);
+      alert('Failed to copy prompt.');
+    });
+  };
+
+  // Scroll to top of history when new item is added or loaded (for consistency)
+  React.useEffect(() => {
+    if (historyRef.current) {
+      historyRef.current.scrollTop = 0;
+    }
+  }, [promptHistory]);
+
+
+  const buttonStyle = {
+    padding: '10px 18px',
+    borderRadius: '8px',
+    border: 'none',
+    cursor: 'pointer',
+    fontSize: '14px',
+    fontWeight: '600',
+    transition: 'background-color 0.2s, transform 0.2s, box-shadow 0.2s',
+    backgroundColor: '#3f51b5', // Indigo primary
+    color: 'white',
+    boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
+    WebkitAppearance: 'none', // Remove default button styles for consistency
+    MozAppearance: 'none',
+    appearance: 'none',
+  };
+
+  const hoverButtonStyle = {
+    backgroundColor: '#5c6bc0',
+    transform: 'translateY(-2px)',
+    boxShadow: '0 6px 10px rgba(0, 0, 0, 0.2)',
+  };
+
+  const activeButtonStyle = {
+    backgroundColor: '#444c9b',
+    transform: 'translateY(0px)',
+    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.1)',
+  };
+
+  const selectedOptionStyle = {
+    backgroundColor: '#00c853', // Emerald green for selected
+    color: 'white',
+    transform: 'scale(1.05)',
+    boxShadow: '0 4px 8px rgba(0, 0, 0, 0.2)',
+  };
+
+  const glassmorphismEffect = {
+    background: 'rgba(255, 255, 255, 0.08)',
+    backdropFilter: 'blur(10px)',
+    WebkitBackdropFilter: 'blur(10px)', // For Safari compatibility
+    border: '1px solid rgba(255, 255, 255, 0.18)',
+    borderRadius: '16px',
+    boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)',
+  };
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        minHeight: '100vh',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif',
+        color: '#e2e8f0',
+        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+        padding: '20px',
+        gap: '20px',
+        boxSizing: 'border-box',
+        flexDirection: 'column', // Default to column for small screens
+        alignItems: 'flex-start', // Align items to start in column mode
+      }}
+    >
+      {/* Responsive adjustments for larger screens */}
+      <style>{`
+        body { margin: 0; }
+        @media (min-width: 768px) {
+          body > div { /* Target the main App container */
+            flex-direction: row;
+            align-items: stretch; /* Stretch items in row mode */
+          }
+        }
+      `}</style>
+
+      {/* History Sidebar */}
+      <div
+        style={{
+          width: '100%',
+          maxWidth: '300px',
+          ...glassmorphismEffect,
+          padding: '20px',
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: 'calc(100vh - 40px)', // Adjust height for padding
+          order: 2, // Default to order 2 for small screens
+          minWidth: '280px', // Ensure min width for readability
+        }}
+      >
+        <style>{`
+          @media (min-width: 768px) {
+            body > div > div:first-child { /* Target history sidebar */
+              order: 1; /* Place on left for larger screens */
+              flexShrink: 0; /* Prevent shrinking */
+              width: 300px;
+            }
+          }
+        `}</style>
+        <h2 style={{ fontSize: '24px', marginBottom: '20px', color: '#a78bfa', textShadow: '0 0 8px rgba(167, 139, 250, 0.5)' }}>Imaginex AI</h2>
+        <h3 style={{ fontSize: '18px', marginBottom: '15px', color: '#e2e8f0' }}>Prompt History</h3>
+        <div
+          ref={historyRef}
+          style={{
+            flexGrow: 1,
+            overflowY: 'auto',
+            paddingRight: '10px',
+            scrollbarWidth: 'thin',
+            scrollbarColor: '#4f46e5 #1e293b',
+          }}
+        >
+          <style>{`
+            /* Webkit (Chrome, Safari) scrollbar styles */
+            div::-webkit-scrollbar {
+              width: 8px;
+            }
+            div::-webkit-scrollbar-track {
+              background: #1e293b;
+              border-radius: 10px;
+            }
+            div::-webkit-scrollbar-thumb {
+              background-color: #4f46e5;
+              border-radius: 10px;
+              border: 2px solid #1e293b;
+            }
+          `}</style>
+          {promptHistory.length === 0 ? (
+            <p style={{ color: '#94a3b8' }}>No history yet. Generate some images!</p>
+          ) : (
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              {promptHistory.map((item, index) => (
+                <li
+                  key={item.id}
+                  style={{
+                    ...glassmorphismEffect,
+                    padding: '12px',
+                    marginBottom: '10px',
+                    cursor: 'pointer',
+                    transition: 'transform 0.2s, background 0.2s',
+                    // Hover effects using onMouseEnter/onMouseLeave
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.transform = 'translateY(-2px)', e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.transform = 'translateY(0px)', e.currentTarget.style.background = glassmorphismEffect.background)}
+                  onClick={() => setPrompt(item.text)}
+                >
+                  <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#cbd5e1' }}>{item.text.length > 80 ? item.text.substring(0, 80) + '...' : item.text}</p>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', backgroundColor: '#34d399', color: '#10172a' }}>{item.style}</span>
+                    <span style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', backgroundColor: '#60a5fa', color: '#10172a' }}>{item.ratio}</span>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleCopyPrompt(item.text); }}
+                      style={{
+                        padding: '4px 8px',
+                        fontSize: '12px',
+                        backgroundColor: '#a78bfa',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '6px',
+                        cursor: 'pointer',
+                        transition: 'background-color 0.2s',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#c4b5fd')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#a78bfa')}
+                    >
+                      Copy
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div
+        style={{
+          flexGrow: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '20px',
+          width: '100%',
+          order: 1, // Default to order 1 for small screens
+        }}
+      >
+        <style>{`
+          @media (min-width: 768px) {
+            body > div > div:last-child { /* Target main content */
+              order: 2; /* Place on right for larger screens */
+            }
+          }
+        `}</style>
+        {/* Prompt Input */}
+        <div style={{ ...glassmorphismEffect, padding: '20px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Enter your prompt for Imaginex AI..."
+            style={{
+              width: '100%',
+              minHeight: '120px',
+              padding: '15px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              background: 'rgba(0, 0, 0, 0.3)',
+              color: '#e2e8f0',
+              fontSize: '16px',
+              resize: 'vertical',
+              outline: 'none',
+              boxSizing: 'border-box',
+              transition: 'border-color 0.2s, box-shadow 0.2s',
+            }}
+            onFocus={(e) => (e.target.style.borderColor = '#4f46e5', e.target.style.boxShadow = '0 0 0 3px rgba(79, 70, 229, 0.5)')}
+            onBlur={(e) => (e.target.style.borderColor = 'rgba(255, 255, 255, 0.2)', e.target.style.boxShadow = 'none')}
+          />
+
+          {/* Style Presets */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+            <span style={{ fontSize: '15px', fontWeight: 'bold', color: '#94a3b8' }}>Style:</span>
+            {['Realistic', 'Anime', '3D Render', 'Cinematic'].map(style => (
+              <button
+                key={style}
+                onClick={() => setSelectedStyle(style)}
+                style={{
+                  ...buttonStyle,
+                  backgroundColor: selectedStyle === style ? '#00c853' : '#3f51b5', // Emerald or Indigo
+                }}
+                onMouseEnter={(e) => Object.assign(e.currentTarget.style, selectedStyle === style ? selectedOptionStyle : hoverButtonStyle)}
+                onMouseLeave={(e) => Object.assign(e.currentTarget.style, selectedStyle === style ? selectedOptionStyle : buttonStyle)}
+                onMouseDown={(e) => Object.assign(e.currentTarget.style, activeButtonStyle)}
+                onMouseUp={(e) => Object.assign(e.currentTarget.style, selectedStyle === style ? selectedOptionStyle : hoverButtonStyle)}
+                disabled={loading}
+              >
+                {style}
+              </button>
+            ))}
+          </div>
+
+          {/* Aspect Ratio Options */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+            <span style={{ fontSize: '15px', fontWeight: 'bold', color: '#94a3b8' }}>Ratio:</span>
+            {['1:1', '16:9', '9:16'].map(ratio => (
+              <button
+                key={ratio}
+                onClick={() => setSelectedRatio(ratio)}
+                style={{
+                  ...buttonStyle,
+                  backgroundColor: selectedRatio === ratio ? '#00c853' : '#3f51b5',
+                }}
+                onMouseEnter={(e) => Object.assign(e.currentTarget.style, selectedRatio === ratio ? selectedOptionStyle : hoverButtonStyle)}
+                onMouseLeave={(e) => Object.assign(e.currentTarget.style, selectedRatio === ratio ? selectedOptionStyle : buttonStyle)}
+                onMouseDown={(e) => Object.assign(e.currentTarget.style, activeButtonStyle)}
+                onMouseUp={(e) => Object.assign(e.currentTarget.style, selectedRatio === ratio ? selectedOptionStyle : hoverButtonStyle)}
+                disabled={loading}
+              >
+                {ratio}
+              </button>
+            ))}
+          </div>
+
+          {/* Action Buttons */}
+          <div style={{ display: 'flex', gap: '15px', marginTop: '10px', flexWrap: 'wrap' }}>
+            <button
+              onClick={handleEnhancePrompt}
+              disabled={loading || !prompt.trim()}
+              style={{
+                ...buttonStyle,
+                backgroundColor: '#f59e0b', // Amber for enhance
+                flexGrow: 1,
+                ...(loading || !prompt.trim() ? { opacity: 0.7, cursor: 'not-allowed' } : {}),
+              }}
+              onMouseEnter={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#fbbf24', transform: 'translateY(-2px)', boxShadow: '0 6px 10px rgba(0, 0, 0, 0.2)' }))}
+              onMouseLeave={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#f59e0b', transform: 'translateY(0px)', boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)' }))}
+              onMouseDown={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#d97706', transform: 'translateY(0px)', boxShadow: '0 2px 4px rgba(0, 0, 0, 0.1)' }))}
+              onMouseUp={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#fbbf24', transform: 'translateY(-2px)', boxShadow: '0 6px 10px rgba(0, 0, 0, 0.2)' }))}
+            >
+              {loading ? 'Enhancing...' : '✨ Enhance Prompt'}
+            </button>
+            <button
+              onClick={handleGenerate}
+              disabled={loading || !prompt.trim()}
+              style={{
+                ...buttonStyle,
+                backgroundColor: '#4f46e5', // Indigo for generate
+                flexGrow: 2, // Make generate button wider
+                fontSize: '16px',
+                padding: '12px 20px',
+                ...(loading || !prompt.trim() ? { opacity: 0.7, cursor: 'not-allowed' } : {}),
+              }}
+              onMouseEnter={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#6366f1', transform: 'translateY(-2px)', boxShadow: '0 6px 10px rgba(0, 0, 0, 0.2)' }))}
+              onMouseLeave={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#4f46e5', transform: 'translateY(0px)', boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)' }))}
+              onMouseDown={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#3730a3', transform: 'translateY(0px)', boxShadow: '0 2px 4px rgba(0, 0, 0, 0.1)' }))}
+              onMouseUp={(e) => (!loading && prompt.trim() && Object.assign(e.currentTarget.style, { backgroundColor: '#6366f1', transform: 'translateY(-2px)', boxShadow: '0 6px 10px rgba(0, 0, 0, 0.2)' }))}
+            >
+              {loading ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <span style={{
+                    display: 'inline-block',
+                    width: '16px',
+                    height: '16px',
+                    border: '2px solid rgba(255, 255, 255, 0.3)',
+                    borderTopColor: 'white',
+                    borderRadius: '50%',
+                    animation: 'spin 1s linear infinite',
+                    marginRight: '8px',
+                  }}></span>
+                  <style>{`
+                    @keyframes spin {
+                      0% { transform: rotate(0deg); }
+                      100% { transform: rotate(360deg); }
+                    }
+                  `}</style>
+                  Generating...
+                </span>
+              ) : (
+                'Generate Image'
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Image Gallery */}
+        <div style={{ flexGrow: 1, ...glassmorphismEffect, padding: '20px', display: 'flex', flexDirection: 'column' }}>
+          <h3 style={{ fontSize: '18px', marginBottom: '15px', color: '#e2e8f0' }}>Generated Images</h3>
+          {images.length === 0 ? (
+            <p style={{ color: '#94a3b8', textAlign: 'center', marginTop: '50px' }}>
+              Your generated images will appear here. Start creating!
+            </p>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+                gap: '20px',
+                flexGrow: 1,
+                overflowY: 'auto',
+                paddingRight: '10px', // For scrollbar
+                scrollbarWidth: 'thin',
+                scrollbarColor: '#4f46e5 #1e293b',
+              }}
+            >
+              {images.map((imageUrl, index) => (
+                <div
+                  key={index}
+                  style={{
+                    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 10px rgba(0, 0, 0, 0.3)',
+                    transition: 'transform 0.2s',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.03)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+                >
+                  <img
+                    src={imageUrl}
+                    alt={`Generated by Imaginex AI ${index + 1}`}
+                    loading="lazy"
+                    style={{
+                      width: '100%',
+                      height: '200px', // Fixed height for consistent grid
+                      objectFit: 'cover',
+                      display: 'block',
+                    }}
+                  />
+                  <div style={{ padding: '10px', textAlign: 'center' }}>
+                    <button
+                      onClick={() => handleDownloadImage(imageUrl, index)}
+                      style={{
+                        ...buttonStyle,
+                        backgroundColor: '#00c853', // Emerald for download
+                        padding: '8px 15px',
+                        fontSize: '13px',
+                      }}
+                      onMouseEnter={(e) => Object.assign(e.currentTarget.style, { backgroundColor: '#00e676', transform: 'translateY(-2px)', boxShadow: '0 4px 8px rgba(0, 0, 0, 0.2)' })}
+                      onMouseLeave={(e) => Object.assign(e.currentTarget.style, { backgroundColor: '#00c853', transform: 'translateY(0px)', boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)' })}
+                      onMouseDown={(e) => Object.assign(e.currentTarget.style, { backgroundColor: '#00a151', transform: 'translateY(0px)', boxShadow: '0 2px 4px rgba(0, 0, 0, 0.1)' })}
+                      onMouseUp={(e) => Object.assign(e.currentTarget.style, { backgroundColor: '#00e676', transform: 'translateY(-2px)', boxShadow: '0 4px 8px rgba(0, 0, 0, 0.2)' })}
+                    >
+                      Download
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const _root = ReactDOM.createRoot(document.getElementById("root"));
+try {
+  const _C = typeof App !== "undefined" ? App
+    : typeof App !== "undefined" ? App
+    : typeof Home !== "undefined" ? Home
+    : typeof Page !== "undefined" ? Page
+    : typeof Main !== "undefined" ? Main
+    : null;
+  if (_C) _root.render(React.createElement(_C));
+  else document.getElementById("root").innerHTML = "<div style=\"padding:40px;color:#f87171;\">Could not find component.</div>";
+} catch(e) {
+  document.getElementById("root").innerHTML = "<div style=\"padding:40px;color:#f87171;\">Error: " + e.message + "</div>";
+}
+</script></body></html>
